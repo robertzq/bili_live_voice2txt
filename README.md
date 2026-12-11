@@ -262,7 +262,7 @@ validation.json   # 数字/时间/因果/隐私/结构校验结果
 
 提示词已拆分到 `tools/prompts/`（`common_system.md`、`evidence_extraction.md`、`self_review.md`、
 `benchmark.md`、两份 brief、`report_validation.md`），修改提示词后 `prompt_version` 会自动变化，
-用于判断证据缓存是否失效。完整设计与数据口径见 `docs/creator-intelligence.md`。
+用于判断证据缓存是否失效。完整设计与数据口径见 `docs/creator-intelligence.md`，商业化落地建议见 `docs/business-plan.md`。
 
 指标口径已做以下区分：免费礼物不计入付费人数；同一 `user_id` 改昵称不会重复计数；
 盲盒礼物按 `total_price`（实际消费）统计，与面值分列展示；礼物/舰长/SC 重复记账会被检测并提示；
