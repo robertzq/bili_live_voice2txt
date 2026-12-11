@@ -14,6 +14,7 @@ B 站直播间实时语音转文字监控：本地 Whisper 转写、VAD 过滤 B
 - 断线自动重连
 - 说出关键词（默认「切片飞来」）自动截取前 3 分钟画面
 - 弹幕监听：弹幕、礼物、上舰、醒目留言、进场，显示到 GUI 并单独写日志
+- 手动发弹幕：GUI 里直接发送（带 4 秒冷却与长度校验）
 - MySQL 入库：表结构与 `bili_live_monitor` 兼容，便于后续 SQL 分析
 - 可选：本地大模型直播复盘、会议实时英译中
 
@@ -32,6 +33,7 @@ bili-whisper/
 │   ├── clipper.py         # 关键词切片
 │   ├── bili_auth.py       # B 站凭证 / 扫码登录
 │   ├── danmaku.py         # 弹幕协议、事件解析、日志
+│   ├── danmaku_send.py    # 手动发弹幕（msg/send 接口）
 │   ├── database.py        # MySQL 连接与入库
 │   ├── live_profile.py    # 直播间财富等级/大航海身份查询
 │   ├── pipeline.py        # 音频 + 弹幕流水线
@@ -127,6 +129,15 @@ python run.py
 2. 勾选「监听弹幕/礼物」可同时拉取弹幕、礼物、上舰、SC、进场。
 3. 点击「▶ 启动监听」。模型在点击后才加载，首次可能需要等待。
 4. 字幕和弹幕显示在窗口，详细状态在控制台。
+5. 监听启动后，底部输入框可以**手动发弹幕**（回车或点「发送」）。
+
+### 手动发弹幕
+
+- 只在监听运行中可用，发送对象是当前监听的房间。
+- 单条最多 20 字；两次发送强制间隔 4 秒，避免触发 B 站限流（`code 10031`）。
+- 发送结果会以绿色 `[已发送]` 或红色错误显示在日志区。
+- 用的是 `.bili_credential.json` 里的登录态；缺 `buvid3` 时会自动申请一个。
+- 常见报错：`10031` 发太快、`10030` 命中屏蔽词、`1003212` 超出本轮上限、`412` 被风控。
 
 可选参数：
 
@@ -204,6 +215,58 @@ python tools/summarize.py --config configs/xiyin.json --date 2026-11-11
 常用参数：`--no-db`（不查流水）、`--no-danmaku`（不加入弹幕）、`--no-png`（只出 Markdown）、
 `--no-brief`（不出摘要图）、`--full-layout single`（完整图改回单栏长图）、
 `--columns 3`（调整报纸版栏数）、`--dry-run`（只生成 Prompt）、`--model deepseek-reasoner`（切换模型）。
+
+### Creator Intelligence 分析模式
+
+除默认的「自身复盘」外，支持「对标学习」：报告读者从主播本人切换为委托方，重点提炼可迁移经验，不再给被分析主播写整改方案。
+
+```bash
+# 自身复盘（默认，旧命令不变）
+python tools/summarize.py --config configs/思也绵绵.json --date 2026-12-11
+
+# 对标学习：研究别人怎么播，给自己的下一场找实验
+python tools/summarize.py --config configs/思也绵绵.json --date 2026-12-11 \
+  --mode benchmark \
+  --client-streamer "我的主播名" \
+  --client-context "新主播，粉丝约 500，做情感聊天" \
+  --goal "学习互动节奏和收尾方式"
+```
+
+参数：
+
+- `--mode self_review|benchmark`：分析模式；`comparison / highlight / growth` 已预留接口，调用会明确提示未实现。
+- `--goal`：本次分析目标，会写进报告视角。
+- `--client-streamer` / `--client-context`：benchmark 模式的委托方名称与背景。
+- `--no-validate`：关闭程序化质量检查（默认开启：数字、时间窗、因果措辞、隐私、Mermaid、截断）。
+- `--llm-review`：额外用一次独立模型做语义审核（增加成本）。
+- `--evidence`：即使转写不超长也先做结构化证据提取；`--reuse-evidence` 在 `source_hash` 匹配时复用已有证据。
+- `--session-dir DIR`：把 Markdown、PNG 和结构化产物写到指定目录。
+
+两种模式的差异：
+
+| | self_review | benchmark |
+| --- | --- | --- |
+| 读者 | 主播本人 / 运营团队 | 委托方 |
+| 重点 | 内容亮点、经营、互动、问题、下一场实验 | 核心发现、能力拆解、可迁移经验、不宜照搬、委托方实验 |
+| 隐私 | 可展示核心用户公开资料 | 普通观众统一匿名化，不查询财富/账号等级 |
+| 输出 | `<主播>_<日期>_<时间>.md/png` | `<主播>_<日期>_benchmark_<时间>.md/png` |
+
+结构化产物默认保存在 `reports/sessions/<主播>/<session_id>/`：
+
+```text
+metadata.json     # 房间号、分析窗口、覆盖率、模式、目标、模型、prompt_version、source_hash
+metrics.json      # 结构化经营指标（未用 0 代替 unknown）
+evidence.json     # 长转写的时间窗口证据（短转写会标记 used=false）
+validation.json   # 数字/时间/因果/隐私/结构校验结果
+```
+
+提示词已拆分到 `tools/prompts/`（`common_system.md`、`evidence_extraction.md`、`self_review.md`、
+`benchmark.md`、两份 brief、`report_validation.md`），修改提示词后 `prompt_version` 会自动变化，
+用于判断证据缓存是否失效。完整设计与数据口径见 `docs/creator-intelligence.md`。
+
+指标口径已做以下区分：免费礼物不计入付费人数；同一 `user_id` 改昵称不会重复计数；
+盲盒礼物按 `total_price`（实际消费）统计，与面值分列展示；礼物/舰长/SC 重复记账会被检测并提示；
+分时统计中首尾不足一小时的时段标记为「部分时段」；进场表时区会换算后再展示。
 
 会议实时英译中（macOS，需要 BlackHole、portaudio 与本地 Qwen）：
 

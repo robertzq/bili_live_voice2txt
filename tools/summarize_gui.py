@@ -7,7 +7,7 @@ import queue
 import subprocess
 import sys
 import threading
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 import tkinter as tk
@@ -85,6 +85,40 @@ class SummarizeApp:
         tk.Checkbutton(
             options, text="同时生成一页速览图", variable=self.var_brief
         ).pack(side="left", padx=(8, 0))
+
+        target = tk.Frame(self.root, padx=18, pady=(10, 0))
+        target.pack(fill="x")
+        tk.Label(target, text="分析模式:").grid(row=0, column=0, sticky="w")
+        self.mode_var = tk.StringVar(value="自身复盘 (self_review)")
+        ttk.Combobox(
+            target,
+            textvariable=self.mode_var,
+            values=["自身复盘 (self_review)", "对标学习 (benchmark)"],
+            state="readonly",
+            width=24,
+        ).grid(row=0, column=1, sticky="w", padx=(6, 16))
+        tk.Label(target, text="分析目标:").grid(row=0, column=2, sticky="w")
+        self.goal_var = tk.StringVar(value="")
+        tk.Entry(target, textvariable=self.goal_var, width=46).grid(
+            row=0, column=3, sticky="we", padx=(6, 0)
+        )
+
+        tk.Label(target, text="委托主播:").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        self.client_var = tk.StringVar(value="")
+        tk.Entry(target, textvariable=self.client_var, width=24).grid(
+            row=1, column=1, sticky="w", padx=(6, 16), pady=(6, 0)
+        )
+        tk.Label(target, text="委托方背景:").grid(row=1, column=2, sticky="w", pady=(6, 0))
+        self.context_var = tk.StringVar(value="")
+        tk.Entry(target, textvariable=self.context_var, width=46).grid(
+            row=1, column=3, sticky="we", padx=(6, 0), pady=(6, 0)
+        )
+        target.columnconfigure(3, weight=1)
+        tk.Label(
+            target,
+            text="benchmark 模式：报告读者是委托方，普通观众会自动匿名化，不查询其财富/账号等级。",
+            fg="#94a3b8",
+        ).grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
 
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=False, padx=18, pady=12)
@@ -278,6 +312,12 @@ class SummarizeApp:
             self.config_paths[label] = path
             self.config_list.insert(tk.END, label)
 
+    def _selected_mode(self) -> str:
+        value = self.mode_var.get()
+        if "benchmark" in value:
+            return "benchmark"
+        return "self_review"
+
     def _update_key_status(self) -> None:
         key = self.core.load_api_key()
         if key:
@@ -380,6 +420,10 @@ class SummarizeApp:
             include_danmaku=self.var_danmaku.get(),
             include_db=self.var_db.get(),
             include_brief=self.var_brief.get(),
+            analysis_mode=self._selected_mode(),
+            analysis_goal=self.goal_var.get().strip(),
+            client_streamer=self.client_var.get().strip(),
+            client_context=self.context_var.get().strip(),
             cancel_event=self.cancel_event,
             stream_callback=lambda chunk: self.queue.put(("stream", chunk)),
             progress=lambda message: self.queue.put(("progress", message)),
@@ -479,6 +523,13 @@ class SummarizeApp:
             entry = self.core.parse_log_name(Path(path))
             if entry:
                 days.append(entry.day)
+                continue
+            try:
+                days.append(
+                    datetime.fromtimestamp(Path(path).stat().st_mtime).date()
+                )
+            except OSError:
+                continue
         if not days:
             return date.today().isoformat()
         unique = set(days)
@@ -510,7 +561,19 @@ class SummarizeApp:
             brief_markdown=brief_markdown,
             full_layout=full_layout,
             progress=lambda message: self.queue.put(("progress", message)),
+            mode=getattr(options, "analysis_mode", "self_review"),
         )
+        if getattr(options, "last_artifacts", None) is not None:
+            try:
+                directory = self.core.save_session_artifacts(
+                    options.last_artifacts,
+                    saved,
+                    streamer,
+                    day_label,
+                )
+                self.queue.put(("progress", f"🧾 结构化产物: {directory}"))
+            except Exception as exc:  # noqa: BLE001
+                self.queue.put(("progress", f"⚠️ 结构化产物保存失败：{exc}"))
         self.queue.put(
             (
                 "saved",

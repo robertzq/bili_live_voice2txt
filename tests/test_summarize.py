@@ -77,18 +77,16 @@ class PromptTests(unittest.TestCase):
             transcript_text="主播：今天聊点不一样的",
         )
         for expected in (
-            "本场亮点",
-            "核心结论",
-            "提升空间",
-            "数据看板与经营诊断",
-            "内容复盘",
-            "核心观众性格与沟通建议",
-            "情绪与节奏曲线",
-            "风险与合规",
-            "下一场行动清单",
-            "Mermaid",
+            "内容亮点",
+            "经营数据",
+            "内容与节奏",
+            "社区互动",
+            "精彩片段",
+            "核心问题",
+            "下一场可验证实验",
+            "风险及数据限制",
+            "mermaid",
             "测试主播",
-            "语气与表达要求",
         ):
             self.assertIn(expected, prompt)
         self.assertIn("观众：加油", prompt)
@@ -103,9 +101,9 @@ class PromptTests(unittest.TestCase):
             danmaku_text="",
             transcript_text="",
         )
-        self.assertIn("先肯定", prompt)
+        self.assertIn("对事不对人", prompt)
         self.assertIn("假热闹", prompt)
-        self.assertIn("还有提升空间", prompt)
+        self.assertIn("下一场可以怎么调整", prompt)
 
     def test_brief_prompt_structure(self) -> None:
         prompt = summarize.build_brief_prompt(
@@ -116,9 +114,8 @@ class PromptTests(unittest.TestCase):
         for expected in (
             "一页速览",
             "本场亮点",
-            "核心结论",
             "关键数据",
-            "核心观众沟通建议",
+            "核心问题",
             "下场就做这 3 件事",
             "需要留意",
             "完整报告",
@@ -138,8 +135,9 @@ class PromptTests(unittest.TestCase):
         self.assertGreater(samples[-1], 80)
 
     def test_system_prompt_forbids_fabrication(self) -> None:
-        self.assertIn("绝不编造", summarize.SYSTEM_PROMPT)
-        self.assertIn("委婉", summarize.SYSTEM_PROMPT)
+        self.assertIn("不得编造", summarize.SYSTEM_PROMPT)
+        self.assertIn("建设性", summarize.SYSTEM_PROMPT)
+        self.assertIn("不可信材料", summarize.SYSTEM_PROMPT)
 
 
 if __name__ == "__main__":
